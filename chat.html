@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chat Proxy Tester</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    body { background: #f8fafc; }
+    .tester-container { max-width: 900px; margin: 120px auto 60px; background: #fff; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.08); overflow: hidden; }
+    .tester-header { padding: 24px; background: linear-gradient(135deg,#eff6ff,#e0f2fe); border-bottom: 1px solid #e5e7eb; }
+    .tester-header h1 { margin: 0; font-size: 1.4rem; }
+    .tester-body { padding: 20px 24px 26px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .grid .col { display: flex; flex-direction: column; gap: 10px; }
+    label { font-weight: 600; color: #111827; }
+    input, select, textarea { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; font-size: 0.95rem; }
+    textarea { min-height: 120px; resize: vertical; }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .actions { display: flex; gap: 12px; margin-top: 12px; }
+    .output { margin-top: 18px; background: #0b1020; color: #e5e7eb; border-radius: 10px; padding: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; white-space: pre-wrap; min-height: 160px; }
+    .badge { display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:9999px; background:#eef2ff; color:#3730a3; font-weight:600; font-size:12px; }
+    .pill { border:1px solid #e5e7eb; padding:6px 10px; border-radius:9999px; }
+    .muted { color:#6b7280; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="container">
+      <a href="index.html" class="logo">RS</a>
+      <ul class="nav-links">
+        <li><a href="index.html#home">Home</a></li>
+        <li><a href="index.html#projects">Projects</a></li>
+        <li><a class="active" href="#">Chat Tester</a></li>
+      </ul>
+      <div class="hamburger"><span></span><span></span><span></span></div>
+    </div>
+  </nav>
+
+  <div class="tester-container">
+    <div class="tester-header">
+      <div class="row" style="justify-content: space-between;">
+        <h1>Mini Pluggable AI Chat Proxy Tester</h1>
+        <span class="badge">SSE Streaming Demo</span>
+      </div>
+      <div class="muted">Server: http://127.0.0.1:8000 • Endpoint: POST /v1/chat</div>
+    </div>
+    <div class="tester-body">
+      <div class="grid">
+        <div class="col">
+          <label>Message</label>
+          <textarea id="message" placeholder="Write a haiku about monsoon.">Write a haiku about monsoon.</textarea>
+        </div>
+        <div class="col">
+          <div>
+            <label>Provider</label>
+            <select id="provider">
+              <option value="mock" selected>mock</option>
+              <option value="echo">echo</option>
+            </select>
+          </div>
+          <div>
+            <label>Model</label>
+            <input id="model" value="gpt-3.5-like" />
+          </div>
+          <div class="row">
+            <label class="pill"><input type="checkbox" id="stream" checked style="margin-right:8px;"> stream</label>
+            <label class="pill"><input type="checkbox" id="append" checked style="margin-right:8px;"> append output</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="sendJson" class="btn btn-secondary">Send (JSON, no stream)</button>
+        <button id="sendSse" class="btn btn-primary">Send (SSE stream)</button>
+        <button id="clear" class="btn">Clear</button>
+      </div>
+
+      <div class="output" id="output" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <script>
+    const apiBase = 'http://127.0.0.1:8000';
+    let out = null;
+    function getOut() {
+      if (!out) {
+        out = document.getElementById('output');
+      }
+      return out;
+    }
+
+    function log(msg) {
+      const node = getOut();
+      if (node) node.textContent += msg;
+    }
+    function logLine(msg='') { log(msg + '\n'); }
+    function clearOut() { const node = getOut(); if (node) node.textContent = ''; }
+
+    async function sendJsonOnce() {
+      clearIfNeeded();
+      const body = {
+        org_id: 'org_123',
+        message: document.getElementById('message').value,
+        config: {
+          provider: document.getElementById('provider').value,
+          model: document.getElementById('model').value,
+          stream: false,
+        }
+      };
+      try {
+        logLine('POST /v1/chat (JSON, no stream) ...');
+        const res = await fetch(apiBase + '/v1/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        logLine('HTTP ' + res.status);
+        const text = await res.text();
+        try {
+          const json = JSON.parse(text);
+          logLine(JSON.stringify(json, null, 2));
+        } catch {
+          logLine(text);
+        }
+      } catch (e) {
+        logLine('[request error] ' + (e?.message || e));
+      }
+    }
+
+    function clearIfNeeded() {
+      const append = document.getElementById('append').checked;
+      if (!append) clearOut();
+    }
+
+    async function sendStream() {
+      clearIfNeeded();
+      const body = {
+        org_id: 'org_123',
+        message: document.getElementById('message').value,
+        config: {
+          provider: document.getElementById('provider').value,
+          model: document.getElementById('model').value,
+          stream: true,
+        }
+      };
+
+      try {
+        logLine('POST /v1/chat (SSE stream) ...');
+        const res = await fetch(apiBase + '/v1/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'text/event-stream'
+          },
+          body: JSON.stringify(body)
+        });
+
+        if (!res.ok) {
+          logLine('HTTP ' + res.status);
+          try { logLine(JSON.stringify(await res.json(), null, 2)); } catch {}
+          return;
+        }
+
+        // Read SSE stream manually
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+
+        logLine('--- Streaming started ---');
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let lines = buffer.split(/\r?\n/);
+          buffer = lines.pop();
+          for (const line of lines) {
+            if (line.startsWith('data:')) {
+              const data = line.slice(5).trimStart();
+              log(data);
+            }
+          }
+        }
+        logLine('\n--- Streaming ended ---');
+      } catch (e) {
+        logLine('[request error] ' + (e?.message || e));
+      }
+    }
+
+    function wireEvents() {
+      document.getElementById('sendJson').addEventListener('click', sendJsonOnce);
+      document.getElementById('sendSse').addEventListener('click', sendStream);
+      document.getElementById('clear').addEventListener('click', clearOut);
+    }
+
+    // Show quick connectivity info on load
+    async function runHealth() {
+      try {
+        const res = await fetch(apiBase + '/health');
+        const ok = res.ok ? 'ok' : ('HTTP ' + res.status);
+        logLine('[health] ' + ok);
+      } catch (e) {
+        logLine('[health error] ' + (e?.message || e));
+      }
+    }
+
+    // Ensure DOM is ready before wiring and health check
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => {
+        getOut();
+        wireEvents();
+        runHealth();
+      });
+    } else {
+      getOut();
+      wireEvents();
+      runHealth();
+    }
+  </script>
+</body>
+</html>

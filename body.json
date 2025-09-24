@@ -1,0 +1,5 @@
+﻿{
+  "org_id": "org_123",
+  "message": "Write a haiku about monsoon.",
+  "config": { "provider": "mock", "model": "gpt-3.5-like", "stream": true }
+}
